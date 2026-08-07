@@ -102,10 +102,18 @@ kubectl logs -n kube-system -l app.kubernetes.io/component=plugin | grep <pod-na
 If you see a log entry with `"decision":"skip"`, the plugin received the event
 but chose not to inject. The `"reason"` field explains why:
 
-- `"runtime class not in config"` — the pod's RuntimeClass handler is not in `config.runtimeClasses`
+- `"runtime_class_not_matched"` — the pod's RuntimeClass handler is not in `config.runtimeClasses`
+- `"no_runtime_handler"` — the pod has no RuntimeClass at all
 
 Verify that the RuntimeClass handler exactly matches one of the entries in
 `config.runtimeClasses`. The match is case-sensitive.
+
+If the ConfigMap already lists the handler but the plugin still skips (or still
+injects for one you removed), the running plugin is on a stale config: it parses
+`10-nono-nri.toml` once at startup. Charts after 0.8.0 carry a `checksum/config`
+annotation that rolls the DaemonSet whenever the config changes; on 0.8.0 and
+earlier, run `kubectl rollout restart ds/kubefence -n kube-system` after any
+`helm upgrade` that touched `config.*`.
 
 **Step 3 — Verify nono binary on host**
 
@@ -130,6 +138,66 @@ kubectl delete pod <pod-name> && kubectl apply -f <manifest>
 
 The setup DaemonSets' own restarts are covered by the startup gate; a manual
 `systemctl restart containerd` is not.
+
+---
+
+## Container exits 1 with `Permission denied (os error 13)`
+
+**Symptom:** the container starts, `kubectl logs` shows the nono banner and
+`Applying sandbox...`, then:
+
+```
+nono: Command execution failed: Permission denied (os error 13)
+```
+
+and the pod goes to `Error` with exit code 1.
+
+**Cause:** the container's `command` is a bare interpreter name. kubefence
+prepends `/nono` to `PATH`, so `bash` resolves to nono's own `/nono/bash`
+wrapper, and re-entering nono from inside an already-applied sandbox is denied.
+
+**Fix:** use an absolute path — `["/bin/bash", "-c", ...]`, not
+`["bash", "-c", ...]`. The same applies to anything the workload spawns by bare
+name; inside the sandbox a bare `sh` reports `bash: /nono/sh: Permission
+denied`. See
+[The container command must be an absolute path](usage.md#the-container-command-must-be-an-absolute-path).
+
+---
+
+## `kubectl attach` hangs with no prompt
+
+**Symptom:** `kubectl attach -it pod/<name>` prints
+
+```
+If you don't see a command prompt, try pressing enter.
+```
+
+and nothing else, however many times you press enter.
+
+**Step 1 — Check what PID 1 actually is**
+
+```bash
+kubectl get pod <name> -o go-template='{{range .spec.containers}}{{.command}} stdin={{.stdin}} tty={{.tty}}{{"\n"}}{{end}}'
+```
+
+`sleep infinity` is the usual answer. `stdin` and `tty` are honoured, so attach
+connects — but sleep never reads stdin and never writes stdout, so there is
+nothing on the other end. Attach streams to the existing PID 1; it cannot start
+a shell the way `exec` does. Recreate the pod with `command: ["/bin/bash", "-i"]`
+(`command` is immutable, so it must be delete-and-recreate), or use
+`deploy/shell-pod.yaml`.
+
+**Step 2 — If PID 1 is a shell, press enter once**
+
+bash prints its first prompt when it starts, which is before you attached, and
+attach only replays new output. One newline produces a fresh prompt.
+
+**Step 3 — Getting out**
+
+Detach with ctrl-P ctrl-Q. It is a two-key sequence — a lone ctrl-P is forwarded
+into the container (it shows up as `^P` in `kubectl logs`). ctrl-C and ctrl-D
+end the shell, and since the shell is PID 1, `restartPolicy: Never` means the
+pod is finished.
 
 ---
 
@@ -297,7 +365,7 @@ The kubefence plugin emits structured JSON logs for every container event.
   "namespace": "default",
   "profile": "",
   "runtime_handler": "runc",
-  "reason": "runtime class not in config"
+  "reason": "runtime_class_not_matched"
 }
 ```
 

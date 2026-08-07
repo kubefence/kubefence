@@ -40,6 +40,72 @@ match the plugin's configured `runtime_classes`, are completely unaffected.
 The plugin logs a `"skip"` decision for them and returns immediately with no
 adjustment.
 
+## The container command must be an absolute path
+
+kubefence prepends `/nono` to `PATH` so that interpreter execs inside the
+container are intercepted by nono's wrapper scripts. That makes a bare
+interpreter name in `command` resolve to the wrapper — and re-entering nono from
+inside an active sandbox is denied, so the container exits 1 immediately:
+
+```
+nono: Command execution failed: Permission denied (os error 13)
+```
+
+Write `/bin/bash`, `/usr/bin/python3`, `/usr/bin/node` — never `bash`,
+`python3`, `node`. This applies to `command`, and equally to anything the
+workload spawns by bare name once it is running (`sh -c ...` inside the sandbox
+gives `bash: /nono/sh: Permission denied`).
+
+Names not shadowed by a wrapper — `sleep`, `ls`, `myapp` — are unaffected. The
+current wrapper set is `sh`, `bash`, `dash`, `ash`, `python`, `python3`, `perl`,
+`ruby`, `node`.
+
+## Interactive sessions
+
+`kubectl exec` is denied on `kata-nono-sandbox` by design — the hardened
+kata-agent policy blocks `ExecProcessRequest`, and that is the whole point of
+the Kata path. Use `kubectl attach` instead: it streams to the pod's existing
+PID 1 rather than starting a new process, and the policy permits the RPCs it
+needs (`ReadStreamRequest`, `WriteStreamRequest`, `TtyWinResizeRequest`,
+`CloseStdinRequest`).
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nono-shell
+  annotations:
+    nono.sh/profile: "default"
+spec:
+  runtimeClassName: kata-nono-sandbox
+  restartPolicy: Never
+  containers:
+    - name: app
+      image: ubuntu:24.04
+      command: ["/bin/bash", "-i"]   # absolute — see the section above
+      stdin: true
+      stdinOnce: false               # false, or detaching ends the container
+      tty: true
+```
+
+```bash
+kubectl apply -f deploy/shell-pod.yaml
+kubectl wait --for=condition=ready pod/nono-shell --timeout=300s
+kubectl attach -it pod/nono-shell
+```
+
+- **The shell must be PID 1.** Attaching to a `sleep infinity` container appears
+  to hang: `stdin`/`tty` are honoured, but sleep never reads stdin or writes
+  stdout, so nothing comes back no matter how many times you press enter.
+- **Press enter once after attaching.** bash printed its first prompt before you
+  connected, and attach only shows new output.
+- **Detach with ctrl-P ctrl-Q.** A lone ctrl-P is forwarded into the container.
+  ctrl-C and ctrl-D end bash, which is PID 1 — with `restartPolicy: Never` that
+  ends the pod.
+
+On `nono-runc` there is no policy gate, so `kubectl exec` works normally and
+none of this is needed.
+
 ## nono profiles
 
 nono profiles define the Landlock filesystem policy applied to the container
@@ -134,16 +200,13 @@ The non-obvious parts, each of which fails silently or confusingly when missed:
   preserves that PID; a forked child (any multi-command shell line) gets an
   ungranted `/proc/self`, and Claude Code 2.x (Bun-based) then aborts with
   exit 134 and **no output at all**.
-- **Use absolute `/bin/bash`** — a bare `bash` resolves to the `/nono/bash`
-  PATH wrapper, and re-entering nono from inside the sandbox is denied.
+- **Use absolute `/bin/bash`** — see
+  [The container command must be an absolute path](#the-container-command-must-be-an-absolute-path).
 - **`HOME` must not be a granted directory** (state-root overlap above), hence
   `HOME=/workspace` with grants on `/workspace/proj`.
 - Outbound network needs nothing: `api.anthropic.com` is on the default
   profile's domain allowlist.
-- For an interactive session set `stdin: true, tty: true` and use
-  `kubectl attach -it` — `kubectl exec` is denied by the hardened Kata policy
-  by design, but attach only streams to the pod's own PID 1
-  (`ReadStream`/`WriteStream`), which the policy allows.
+- For an interactive session, see [Interactive sessions](#interactive-sessions).
 
 To use the `nolabs-ai/claude` pack profile instead of `default`, bake it into
 the workload image and select it with `nono.sh/profile: "claude"`:

@@ -1,0 +1,42 @@
+# An attach-able sandboxed shell — see docs/usage.md#interactive-sessions.
+#
+#   kubectl apply -f deploy/shell-pod.yaml
+#   kubectl wait --for=condition=ready pod/nono-shell --timeout=300s
+#   kubectl attach -it pod/nono-shell     # press enter once; detach ctrl-P ctrl-Q
+#
+# kubectl exec is denied on kata-nono-sandbox by the hardened kata-agent policy,
+# so attach is the way in. Every field below is load-bearing:
+#
+#   command   absolute path. A bare "bash" resolves to the /nono/bash PATH
+#             wrapper and re-entering the sandbox is denied — the container
+#             exits 1 with "Command execution failed: Permission denied".
+#             A "sleep infinity" container makes attach look like it hangs:
+#             nothing on the other end reads stdin or writes stdout.
+#   stdin     without it there is no stream to attach to.
+#   tty       without it there is no prompt.
+#   stdinOnce false, or the container exits the first time you detach.
+#
+# glibc image on purpose: the shipped nono is glibc-linked, so on a musl image
+# (alpine, busybox-uclibc) it fails to start and the container exits 2 with no
+# logs.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nono-shell
+  namespace: default
+  annotations:
+    nono.sh/profile: "default"
+spec:
+  runtimeClassName: kata-nono-sandbox
+  restartPolicy: Never
+  containers:
+    - name: app
+      image: ubuntu:24.04
+      command: ["/bin/bash", "-i"]
+      stdin: true
+      stdinOnce: false
+      tty: true
+      # Only /tmp is writable under the default profile. Uncomment to grant
+      # more — the mount provides the path, the profile provides the access.
+      # env:
+      #   - {name: NONO_ALLOW, value: "/work,/data"}
