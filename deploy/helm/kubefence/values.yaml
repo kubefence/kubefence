@@ -19,6 +19,12 @@ serviceAccount:
 # NRI plugin TOML configuration
 # These values are rendered into /etc/nri/conf.d/10-nono-nri.toml
 config:
+  # Handlers to intercept. List only handlers kubefence configures itself —
+  # nono-runc, and kata-nono-qemu when kata.enabled is set. Adding kata-deploy's
+  # own kata-qemu-runtime-rs makes the plugin log decision=inject for pods that
+  # are not confined: that config has no guest extension (stock allow-all agent
+  # policy, so kubectl exec is not blocked) and ships disable_guest_seccomp =
+  # true (so the injected seccomp profile is discarded inside the VM).
   runtimeClasses:
     - nono-runc
   defaultProfile: "default"

@@ -72,9 +72,18 @@ helm upgrade --install kubefence \
   --set kata.enabled=true \
   --set runtimeClasses.kataNono.enabled=true \
   --set runtimeClasses.kataNono.handler=kata-nono-qemu \
-  --set "config.runtimeClasses={nono-runc,kata-qemu-runtime-rs,kata-nono-qemu}" \
+  --set "config.runtimeClasses={nono-runc,kata-nono-qemu}" \
   --wait
 ```
+
+!!! warning "Do not add `kata-qemu-runtime-rs` to `config.runtimeClasses`"
+    kata-deploy's own handler gets none of kubefence's hardening: its config
+    carries no guest extension, so the kata-agent runs the stock allow-all
+    policy and `kubectl exec` is not blocked, and it ships
+    `disable_guest_seccomp = true`, so the injected seccomp profile is
+    discarded inside the VM. Injecting nono there produces a pod that logs
+    `decision=inject` while anyone can `kubectl exec` into it and step outside
+    the sandbox. Only handlers kubefence configures itself belong in this list.
 
 The `kata-setup` DaemonSet will:
 

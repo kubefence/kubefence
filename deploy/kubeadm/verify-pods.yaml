@@ -40,10 +40,11 @@ spec:
 apiVersion: v1
 kind: Pod
 metadata:
+  # No nono.sh/profile annotation: kata-deploy's handler is not in
+  # config.runtimeClasses, so nothing is injected here and the annotation would
+  # only imply otherwise. This pod is plain kata on purpose.
   name: v-kata-plain
   namespace: default
-  annotations:
-    nono.sh/profile: "default"
 spec:
   runtimeClassName: kata-qemu-runtime-rs
   restartPolicy: Never

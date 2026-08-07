@@ -80,7 +80,7 @@ helm upgrade --install kubefence deploy/helm/kubefence -n kube-system \
   --set kata.extensionImage=$REG/kata-nono-extension:latest \
   --set runtimeClasses.kataNono.enabled=true \
   --set runtimeClasses.kataNono.handler=kata-nono-qemu \
-  --set 'config.runtimeClasses={nono-runc,kata-qemu-runtime-rs,kata-nono-qemu}'
+  --set 'config.runtimeClasses={nono-runc,kata-nono-qemu}'
 ```
 
 Add `--set kata.qemu.machineAccelerators=kernel_irqchip=split` when the node is

@@ -21,7 +21,7 @@ These values are rendered into the TOML config file loaded by the plugin.
 
 | Value | Default | Description |
 |-------|---------|-------------|
-| `config.runtimeClasses` | `[nono-runc]` | List of RuntimeClass handler names to intercept. Pods whose RuntimeClass handler matches are sandboxed; all others are skipped |
+| `config.runtimeClasses` | `[nono-runc]` | List of RuntimeClass handler names to intercept. Pods whose RuntimeClass handler matches are sandboxed; all others are skipped. List only handlers kubefence configures itself — adding kata-deploy's `kata-qemu-runtime-rs` injects nono into pods whose `kubectl exec` is not blocked and whose seccomp profile the guest discards |
 | `config.defaultProfile` | `"default"` | nono profile used when a pod has no `nono.sh/profile` annotation |
 | `config.nonoBinPath` | `"/opt/nono-nri/nono"` | Absolute host path to the nono binary. Copied there by the node-setup DaemonSet init container |
 | `config.socketPath` | `""` | NRI socket path. Empty string uses the runtime default (`/var/run/nri/nri.sock`) |

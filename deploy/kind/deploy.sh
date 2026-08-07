@@ -497,7 +497,12 @@ HELM_SET_ARGS=(
 
 if [[ "$KATA" == "true" && "$KATA_EXTENSION" == "true" ]]; then
   HELM_SET_ARGS+=(
-    --set "config.runtimeClasses={nono-runc,kata-qemu-runtime-rs,kata-nono-qemu}"
+    # kata-qemu-runtime-rs is deliberately absent: kata-deploy's handler has no
+    # guest extension (stock allow-all agent policy, exec not blocked) and ships
+    # disable_guest_seccomp = true, so injecting nono there yields a pod that
+    # logs decision=inject but is not actually confined. It stays the unhardened
+    # baseline the seccomp fixtures compare against.
+    --set "config.runtimeClasses={nono-runc,kata-nono-qemu}"
     --set "runtimeClasses.kataNono.handler=kata-nono-qemu"
   )
 elif [[ "$KATA" == "true" ]]; then
