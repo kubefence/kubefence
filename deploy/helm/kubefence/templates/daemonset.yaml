@@ -20,6 +20,14 @@ spec:
       app.kubernetes.io/component: plugin
   template:
     metadata:
+      annotations:
+        # The plugin reads 10-nono-nri.toml once at startup, so a ConfigMap-only
+        # change leaves it running the previous runtime_classes and
+        # seccomp_profile with nothing to show for it: helm reports success and
+        # `kubectl rollout status` returns immediately because the pod template
+        # never changed. Rolling the checksum in makes the upgrade a real
+        # rollout.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
       labels:
         {{- include "kubefence.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: plugin
