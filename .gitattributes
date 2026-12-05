@@ -1,0 +1,4 @@
+# Keep GitHub language stats on the plugin code: deploy/ and contrib/
+# hold cluster setup scripts and generated Kata policies.
+deploy/** linguist-detectable=false
+contrib/** linguist-detectable=false
